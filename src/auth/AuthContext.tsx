@@ -1,12 +1,15 @@
 import { createContext, useContext, useEffect, useState } from "react";
 import type { ReactNode } from "react";
 import { authApi } from "../api/client";
-import { getAccessToken, onAccessTokenChange } from "../api/authToken";
+import { getAccessToken, onAccessTokenChange, setAccessToken } from "../api/authToken";
 import type { AuthUser } from "../api/types";
+import { keycloakLogin } from "./keycloak";
 
 type AuthContextValue = {
   isAuthenticated: boolean;
   isBootstrapping: boolean;
+  // Keycloak only: why the login found (or not found) on page load wasn't usable.
+  bootstrapError: string | null;
   user: AuthUser | null;
   loginWithGoogle: (idToken: string) => Promise<void>;
   logout: () => Promise<void>;
@@ -17,6 +20,7 @@ const AuthContext = createContext<AuthContextValue | null>(null);
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [isAuthenticated, setIsAuthenticated] = useState(!!getAccessToken());
   const [isBootstrapping, setIsBootstrapping] = useState(true);
+  const [bootstrapError, setBootstrapError] = useState<string | null>(null);
   const [user, setUser] = useState<AuthUser | null>(null);
 
   useEffect(() => {
@@ -24,9 +28,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       setIsAuthenticated(!!token);
       if (!token) setUser(null);
     });
-    // Re-establish the session from the HttpOnly refresh cookie, if any —
-    // the access token itself doesn't survive a page reload.
-    authApi.bootstrap().finally(() => setIsBootstrapping(false));
+    keycloakLogin?.onSessionEnd(() => setAccessToken(null));
+    // Re-establish the session from the HttpOnly refresh cookie (or Keycloak's
+    // session), if any — the access token itself doesn't survive a page reload.
+    authApi
+      .bootstrap()
+      .catch((err) => setBootstrapError((err as Error).message))
+      .finally(() => setIsBootstrapping(false));
     return unsubscribe;
   }, []);
 
@@ -45,7 +53,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   };
 
   return (
-    <AuthContext.Provider value={{ isAuthenticated, isBootstrapping, user, loginWithGoogle, logout }}>
+    <AuthContext.Provider value={{ isAuthenticated, isBootstrapping, bootstrapError, user, loginWithGoogle, logout }}>
       {children}
     </AuthContext.Provider>
   );

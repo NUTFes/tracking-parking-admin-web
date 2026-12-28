@@ -44,6 +44,26 @@ API のレスポンス型を変更した場合は `web` 側にも反映するこ
 - 許可リストにないGoogleアカウントでログインしようとした場合、Google認証自体は成功するが
   `POST /auth/google` が401を返すので、その旨のエラーメッセージを表示する（`useLoginForm`）。
 
+### 共通認証（Keycloak）でのログイン
+
+ビルド時に `VITE_KC_PUBLIC_URL`（KeycloakのURL）を設定すると、ログインがNUTMEG共通認証基盤
+（Keycloak）に切り替わる。未設定なら上の説明のとおりに動く。APIの `KC_PUBLIC_URL` と同時に切り替えること。
+
+- `src/auth/keycloak.ts` が [keycloak-js](https://www.keycloak.org/securing-apps/javascript-adapter) を
+  まとめて扱う。未設定なら `keycloakLogin` が `null` になり、他のファイルはそれで処理を分ける。
+- AT/RTのセッションは使わず、KeycloakのIDトークンをATとしてそのまま送る（保持するのは今までどおり
+  メモリ上のみ）。ページを開いたときはリフレッシュトークンのCookieの代わりにKeycloakのログイン状態を
+  確かめる。確認には見えないiframe（`public/silent-check-sso.html`）を使い、サードパーティCookieを
+  使えないブラウザでは代わりにKeycloakへ一度移動して戻ってくる。
+- 401になったら `/auth/refresh` の代わりにKeycloakで更新し、元のリクエストをリトライする。更新を
+  拒否されたら（他のプロダクトでのログアウト、アカウントの無効化など）ログイン画面に戻る。Keycloakに届かない
+  だけなら、ログインしたまま理由を表示する。
+- 許可リストにないアカウントはKeycloakへのログイン自体はできるので、`GET /auth/me` が403を返した時点で
+  その旨を表示し、「別のアカウントを使う」を出す。
+- ログアウトするとKeycloakからもログアウトするので、他のNUTFesのプロダクトも使えなくなる。
+- KeycloakのクライアントIDは `trapa-admin`。戻り先のURLとして、公開URLの `/` と
+  `/silent-check-sso.html` の2つを登録しておく（完全一致で比べられる）。
+
 ## License
 
 MIT License. 詳細は [LICENSE](LICENSE) を参照。

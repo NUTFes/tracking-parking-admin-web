@@ -1,0 +1,15 @@
+<!doctype html>
+<html lang="ja">
+  <head>
+    <meta charset="UTF-8" />
+    <title>silent-check-sso</title>
+  </head>
+  <body>
+    <!-- Loaded in a hidden iframe by keycloak-js (see src/auth/keycloak.ts):
+         Keycloak redirects here with its answer to "is this person already
+         logged in?", and this hands it to the app. -->
+    <script>
+      parent.postMessage(location.href, location.origin);
+    </script>
+  </body>
+</html>
