@@ -1,3 +1,4 @@
+import { keycloakLogin } from "../auth/keycloak";
 import { getAccessToken, setAccessToken } from "./authToken";
 import type {
   AdminUser,
@@ -21,6 +22,14 @@ let refreshInFlight: Promise<boolean> | null = null;
 // browser via credentials:"include") for a new access token. Deduplicated so
 // concurrent 401s from several in-flight requests trigger only one call.
 async function performRefresh(): Promise<boolean> {
+  if (keycloakLogin) {
+    // No session of ours here: the access token is Keycloak's ID token. If
+    // Keycloak refuses to renew it, onSessionEnd (see AuthContext) logs out;
+    // if it just can't be reached, this throws and only the request fails.
+    setAccessToken(await keycloakLogin.renewIdToken());
+    return true;
+  }
+
   if (!refreshInFlight) {
     refreshInFlight = fetch(`${BASE_URL}/auth/refresh`, { method: "POST", credentials: "include" })
       .then(async (res) => {
@@ -104,6 +113,10 @@ export const authApi = {
   },
 
   logout: async (): Promise<void> => {
+    if (keycloakLogin) {
+      setAccessToken(null);
+      return keycloakLogin.logout();
+    }
     try {
       await request("/auth/logout", { method: "POST" }, false);
     } finally {
@@ -115,7 +128,24 @@ export const authApi = {
 
   // Attempts to re-establish a session from the HttpOnly refresh cookie on
   // page load — the access token itself never survives a reload (authToken.ts).
-  bootstrap: () => performRefresh(),
+  // With Keycloak, from its session instead; rejects if that fails or if the
+  // API refuses the account.
+  bootstrap: async (): Promise<boolean> => {
+    if (!keycloakLogin) return performRefresh();
+
+    const idToken = await keycloakLogin.restore();
+    if (!idToken) return false;
+    setAccessToken(idToken);
+    try {
+      // Anyone in the executive committee can log in to Keycloak. Whether this
+      // account is on the allow-list is only known by asking the API.
+      await authApi.me();
+    } catch (err) {
+      setAccessToken(null);
+      throw err;
+    }
+    return true;
+  },
 };
 
 export const api = {
